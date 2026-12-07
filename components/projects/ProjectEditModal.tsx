@@ -14,7 +14,21 @@ import clsx from 'clsx';
 import { withCommas } from '@/lib/utils';
 import { ACQUISITION_LABEL, type SupabaseProject } from '@/lib/incentive-data';
 
-const ACQ_OPTIONS = ['WON', 'LOST', 'CANCELLED', 'REVIEWING', 'RESULT_PENDING'] as const;
+// 수주여부 — 편집 화면에서는 'PENDING'(진행중) 도 반드시 포함해야 한다.
+//   목록의 필터에서는 의미가 모호해 PENDING 을 빼 두었지만, 편집에서까지 빼면
+//   현재 값이 PENDING 인 프로젝트는 select 에 매칭되는 option 이 없어
+//   브라우저가 첫 번째 항목('수주성공')을 보여준다. 실제 state 는 PENDING 인데
+//   화면에는 수주성공으로 보이고, 그 항목을 눌러도 onChange 가 발생하지 않아
+//   저장해도 값이 바뀌지 않는다.
+//   진행 순서대로 나열 — 진행중 → 제안진행 → 결과대기 → 수주성공/실패/대행종료
+const ACQ_OPTIONS = [
+  'PENDING',
+  'REVIEWING',
+  'RESULT_PENDING',
+  'WON',
+  'LOST',
+  'CANCELLED',
+] as const;
 
 // 제품 — '수주인센티브 대상' 시트 I열 기준. 자유입력도 허용(datalist 제안용)
 const PRODUCT_OPTIONS = [
