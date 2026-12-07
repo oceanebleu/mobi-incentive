@@ -173,7 +173,17 @@ export function useIncentiveData(): UseIncentiveData {
       cache: 'no-store',
       headers: { 'Cache-Control': 'no-cache' },
     })
-      .then(r => (r.ok ? r.json() : Promise.reject(`HTTP ${r.status}`)))
+      // 실패 시 서버가 보낸 에러 본문을 그대로 노출한다.
+      //   상태코드만 보여주면(`HTTP 500`) Supabase 쿼리 에러인지 함수가 터진 건지
+      //   화면에서 구분할 수 없어 원인 파악이 불가능하다.
+      .then(async r => {
+        if (r.ok) return r.json();
+        const detail = await r
+          .json()
+          .then(j => j?.error ?? j?.message ?? '')
+          .catch(() => '');
+        throw new Error(detail ? `HTTP ${r.status} — ${detail}` : `HTTP ${r.status}`);
+      })
       .then(j => {
         if (cancelled) return;
         setProjects(j.projects ?? []);
@@ -181,7 +191,8 @@ export function useIncentiveData(): UseIncentiveData {
       })
       .catch(e => {
         if (cancelled) return;
-        setError(String(e));
+        // Error 면 message 만, 그 외(문자열 등)는 그대로
+        setError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => {
         if (cancelled) return;

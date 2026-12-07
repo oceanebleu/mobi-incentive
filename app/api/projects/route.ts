@@ -30,35 +30,50 @@ export async function GET() {
     return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_CACHE });
   }
 
-  const supabase = getSupabaseAdmin();
-  const [projectsRes, membersRes] = await Promise.all([
-    supabase
-      .from('projects')
-      .select('*')
-      .order('submitted_at', { ascending: false, nullsFirst: false }),
-    supabase.from('project_members').select('*'),
-  ]);
+  // 예상 못 한 예외(환경변수 누락·Supabase 연결 실패 등)도 JSON 으로 돌려준다.
+  //   그냥 throw 하면 Next.js 가 본문 없는 500 을 내보내서 화면에 'HTTP 500' 만 뜨고
+  //   원인을 알 수 없다.
+  try {
+    const supabase = getSupabaseAdmin();
+    const [projectsRes, membersRes] = await Promise.all([
+      supabase
+        .from('projects')
+        .select('*')
+        .order('submitted_at', { ascending: false, nullsFirst: false }),
+      supabase.from('project_members').select('*'),
+    ]);
 
-  if (projectsRes.error) {
-    return NextResponse.json({ error: projectsRes.error.message }, { status: 500, headers: NO_CACHE });
+    if (projectsRes.error) {
+      return NextResponse.json(
+        { error: `projects 조회 실패: ${projectsRes.error.message}` },
+        { status: 500, headers: NO_CACHE }
+      );
+    }
+    if (membersRes.error) {
+      return NextResponse.json(
+        { error: `project_members 조회 실패: ${membersRes.error.message}` },
+        { status: 500, headers: NO_CACHE }
+      );
+    }
+
+    const byProject = new Map<string, any[]>();
+    for (const m of membersRes.data ?? []) {
+      const pid = (m as any).project_id as string;
+      if (!byProject.has(pid)) byProject.set(pid, []);
+      byProject.get(pid)!.push(m);
+    }
+
+    const projects = (projectsRes.data ?? []).map(p => ({
+      ...p,
+      members: byProject.get(p.id) ?? [],
+    }));
+
+    return NextResponse.json({ projects }, { headers: NO_CACHE });
+  } catch (e: any) {
+    const msg = e?.message ?? String(e);
+    console.error('[GET /api/projects] 처리 중 예외:', msg);
+    return NextResponse.json({ error: msg }, { status: 500, headers: NO_CACHE });
   }
-  if (membersRes.error) {
-    return NextResponse.json({ error: membersRes.error.message }, { status: 500, headers: NO_CACHE });
-  }
-
-  const byProject = new Map<string, any[]>();
-  for (const m of membersRes.data ?? []) {
-    const pid = (m as any).project_id as string;
-    if (!byProject.has(pid)) byProject.set(pid, []);
-    byProject.get(pid)!.push(m);
-  }
-
-  const projects = (projectsRes.data ?? []).map(p => ({
-    ...p,
-    members: byProject.get(p.id) ?? [],
-  }));
-
-  return NextResponse.json({ projects }, { headers: NO_CACHE });
 }
 
 // ─── POST: 신규 프로젝트 ────────────────────────────────────────
