@@ -250,7 +250,9 @@ function todayIso(): string {
  *     3) payable === true (명시적 지급) → lwd 비교 건너뛰고 분류
  *        (사용자가 "퇴직 후라도 지급" 으로 수동 토글한 경우)
  *     4) payable === null/undefined (자동) → 지급일이 마지막 근무일 이후면 excluded
- *     5) completed 면 paid, 아니면 pending
+ *     5) completed 이고 지급일이 지났으면 paid, 아니면 pending
+ *        (지급완료로 미리 체크해둬도 지급일 전이면 아직 나간 돈이 아니므로 예정으로 둔다.
+ *         예: 2026년 12월 급여분은 지급일이 2027-01-08 이라 그날 전까지는 지급예정)
  */
 function phaseStatus(
   paidAt: string | null,
@@ -270,7 +272,12 @@ function phaseStatus(
   if (payable !== true && lwdN && effectiveDate && effectiveDate > lwdN) {
     return 'excluded';
   }
-  if (completed) return 'paid';
+  if (completed) {
+    // 지급일이 아직 도래하지 않았으면 실제로 나간 돈이 아니다 → 예정
+    //   지급일 자체가 비어있으면 판단할 근거가 없으므로 체크값을 신뢰한다.
+    if (!effectiveDate || effectiveDate <= today) return 'paid';
+    return 'pending';
+  }
   return 'pending';
 }
 
