@@ -574,50 +574,44 @@ export function getDashboardStatsV2(
         continue;
       }
 
-      // 디렉토리가 있을 땐 퇴사자 회차 통째로 스킵
-      if (directory) {
-        if (
-          isRetiredMember({
-            is_team_account: false,
-            status: directory.statusByName[m.member_name],
-            last_work_date: directory.lastWorkDateByName[m.member_name],
-          })
-        ) {
-          continue;
-        }
-      }
+      // 회차 판정은 개인별 지급 관리와 **같은 함수(phaseStatus)** 를 쓴다.
+      //   예전에는 여기서 퇴사자를 통째로 continue 시키고 payable 플래그도 보지 않아
+      //   (1) 퇴사자에게 이미 지급이 끝난 금액까지 누적 지급 완료액에서 빠지고
+      //   (2) 관리자가 '미지급'으로 명시한 회차가 지급 완료액에 잡혔다.
+      //   누적 지급 완료액은 '실제로 나간 돈' 이어야 하므로 퇴사 여부와 무관하게 집계하고,
+      //   퇴사 후로 지급일이 잡혀 실제로 나가지 않은 회차는 phaseStatus 가 excluded 로 걸러낸다.
       const lwdRaw = directory ? directory.lastWorkDateByName[m.member_name] ?? null : null;
-      const lwd = normalizeDate(lwdRaw);
-      const afterLwd = (paidAt: string | null) => {
-        if (!lwd || !paidAt) return false;
-        const pn = normalizeDate(paidAt) ?? paidAt;
-        return pn > lwd;
-      };
+      const firstPayable =
+        typeof (m as any).first_payable === 'boolean' ? (m as any).first_payable : null;
+      const secondPayable =
+        typeof (m as any).second_payable === 'boolean' ? (m as any).second_payable : null;
 
       // 회차 금액 — CSV 임포트로 0 이 들어간 행은 자동 환산
       const firstAmt = effectivePhaseAmount(m, p, 1);
       const secondAmt = effectivePhaseAmount(m, p, 2);
 
-      // 1차
-      if (projectLost || p.first_payment_skipped) {
-        // 수주실패 또는 명시적 미지급 → paid/pending 어디에도 안 더해짐
-      } else if (afterLwd(m.first_paid_at)) {
-        // 마지막 근무일 이후 지급 예정 → excluded
-      } else if (m.first_paid_at && m.first_paid_at <= today) {
-        totalFirstPaid += firstAmt;
-      } else if (firstAmt > 0) {
-        totalPending += firstAmt;
-      }
-      // 2차
-      if (projectLost || p.second_payment_skipped) {
-        // 수주실패 또는 명시적 미지급 → 합계 무시
-      } else if (afterLwd(m.second_paid_at)) {
-        // excluded
-      } else if (m.second_paid_at && m.second_paid_at <= today) {
-        totalSecondPaid += secondAmt;
-      } else if (secondAmt > 0) {
-        totalPending += secondAmt;
-      }
+      const firstStatus = phaseStatus(
+        m.first_paid_at,
+        p.first_payment_date,
+        lwdRaw,
+        today,
+        projectLost || !!p.first_payment_skipped,
+        firstPayable
+      );
+      const secondStatus = phaseStatus(
+        m.second_paid_at,
+        p.second_payment_date,
+        lwdRaw,
+        today,
+        projectLost || !!p.second_payment_skipped,
+        secondPayable
+      );
+
+      // excluded / skipped 는 paid·pending 어디에도 더하지 않는다 (기존과 동일)
+      if (firstStatus === 'paid') totalFirstPaid += firstAmt;
+      else if (firstStatus === 'pending' && firstAmt > 0) totalPending += firstAmt;
+      if (secondStatus === 'paid') totalSecondPaid += secondAmt;
+      else if (secondStatus === 'pending' && secondAmt > 0) totalPending += secondAmt;
     }
   }
 
@@ -728,48 +722,40 @@ export function calcYearlyPayoutsV2(
         continue;
       }
 
-      if (directory) {
-        if (
-          isRetiredMember({
-            is_team_account: false,
-            status: directory.statusByName[m.member_name],
-            last_work_date: directory.lastWorkDateByName[m.member_name],
-          })
-        ) {
-          continue;
-        }
-      }
+      // getDashboardStatsV2 와 같은 판정(phaseStatus) — 합계가 어긋나지 않도록
       const lwdRaw = directory ? directory.lastWorkDateByName[m.member_name] ?? null : null;
-      const lwd = normalizeDate(lwdRaw);
-      const afterLwd = (paidAt: string | null) => {
-        if (!lwd || !paidAt) return false;
-        const pn = normalizeDate(paidAt) ?? paidAt;
-        return pn > lwd;
-      };
+      const firstPayable =
+        typeof (m as any).first_payable === 'boolean' ? (m as any).first_payable : null;
+      const secondPayable =
+        typeof (m as any).second_payable === 'boolean' ? (m as any).second_payable : null;
 
       const firstAmt = effectivePhaseAmount(m, p, 1);
       const secondAmt = effectivePhaseAmount(m, p, 2);
 
-      // 1차
-      if (projectLost || p.first_payment_skipped) {
-        // 제외
-      } else if (afterLwd(m.first_paid_at)) {
-        // 제외
-      } else if (m.first_paid_at && m.first_paid_at <= today) {
-        bucket(yearOf(m.first_paid_at)).paid += firstAmt;
-      } else if (firstAmt > 0) {
+      const firstStatus = phaseStatus(
+        m.first_paid_at,
+        p.first_payment_date,
+        lwdRaw,
+        today,
+        projectLost || !!p.first_payment_skipped,
+        firstPayable
+      );
+      const secondStatus = phaseStatus(
+        m.second_paid_at,
+        p.second_payment_date,
+        lwdRaw,
+        today,
+        projectLost || !!p.second_payment_skipped,
+        secondPayable
+      );
+
+      if (firstStatus === 'paid') bucket(yearOf(m.first_paid_at)).paid += firstAmt;
+      else if (firstStatus === 'pending' && firstAmt > 0)
         bucket(yearOf(p.first_payment_date)).pending += firstAmt;
-      }
-      // 2차
-      if (projectLost || p.second_payment_skipped) {
-        // 제외
-      } else if (afterLwd(m.second_paid_at)) {
-        // 제외
-      } else if (m.second_paid_at && m.second_paid_at <= today) {
-        bucket(yearOf(m.second_paid_at)).paid += secondAmt;
-      } else if (secondAmt > 0) {
+
+      if (secondStatus === 'paid') bucket(yearOf(m.second_paid_at)).paid += secondAmt;
+      else if (secondStatus === 'pending' && secondAmt > 0)
         bucket(yearOf(p.second_payment_date)).pending += secondAmt;
-      }
     }
   }
 
