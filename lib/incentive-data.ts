@@ -235,13 +235,22 @@ function todayIso(): string {
  *     today        — 오늘 (YYYY-MM-DD)
  *     skipped      — 회차 자체 미지급
  *     payable      — 멤버별 지급 대상 (true=명시적 지급, false=명시적 미지급, null=자동 판단)
+ *     completed    — 프로젝트의 해당 회차 '지급완료' 체크 (project.first/second_payment_completed)
+ *
+ *   ⭐ 지급 완료 판정은 completed 체크가 기준이다.
+ *      운영상 1차/2차 지급이 끝나면 프로젝트에서 그 회차를 '지급완료' 로 체크한다.
+ *      멤버의 paid_at 은 CSV 임포트로 들어온 과거 건에만 채워져 있고, PL 양식·운영위
+ *      흐름으로 만들어진 최근 건은 비어 있어서 paid_at 만 보면 실제 지급액이 크게 누락된다.
+ *      (월별 인센티브 실지급액 화면도 같은 기준을 쓴다)
+ *      paid_at 은 표시용 날짜로만 쓰고, 금액 분류에는 관여하지 않는다.
  *
  *   우선순위:
  *     1) skipped 면 → skipped
  *     2) payable === false (명시적 미지급) → excluded
- *     3) payable === true (명시적 지급) → lwd 비교 건너뛰고 paid/pending 분류
+ *     3) payable === true (명시적 지급) → lwd 비교 건너뛰고 분류
  *        (사용자가 "퇴직 후라도 지급" 으로 수동 토글한 경우)
- *     4) payable === null/undefined (자동) → lwd 비교 후 excluded/paid/pending 분류
+ *     4) payable === null/undefined (자동) → 지급일이 마지막 근무일 이후면 excluded
+ *     5) completed 면 paid, 아니면 pending
  */
 function phaseStatus(
   paidAt: string | null,
@@ -249,7 +258,8 @@ function phaseStatus(
   lastWorkDate: string | null | undefined,
   today: string,
   skipped: boolean,
-  payable: boolean | null | undefined = null
+  payable: boolean | null | undefined = null,
+  completed: boolean = false
 ): PhaseStatus {
   if (skipped) return 'skipped';
   if (payable === false) return 'excluded';
@@ -260,7 +270,7 @@ function phaseStatus(
   if (payable !== true && lwdN && effectiveDate && effectiveDate > lwdN) {
     return 'excluded';
   }
-  if (paidN && paidN <= today) return 'paid';
+  if (completed) return 'paid';
   return 'pending';
 }
 
@@ -409,7 +419,8 @@ export function calcMemberSummariesV2(
         s.last_work_date,
         today,
         projectLost || !!p.first_payment_skipped,
-        firstPayable
+        firstPayable,
+        !!p.first_payment_completed
       );
       const secondStatus = phaseStatus(
         m.second_paid_at,
@@ -417,7 +428,8 @@ export function calcMemberSummariesV2(
         s.last_work_date,
         today,
         projectLost || !!p.second_payment_skipped,
-        secondPayable
+        secondPayable,
+        !!p.second_payment_completed
       );
 
       // 회차 금액 — CSV 임포트로 0 이 들어간 행은 effectivePhaseAmount 로 자동 환산
@@ -596,7 +608,8 @@ export function getDashboardStatsV2(
         lwdRaw,
         today,
         projectLost || !!p.first_payment_skipped,
-        firstPayable
+        firstPayable,
+        !!p.first_payment_completed
       );
       const secondStatus = phaseStatus(
         m.second_paid_at,
@@ -604,7 +617,8 @@ export function getDashboardStatsV2(
         lwdRaw,
         today,
         projectLost || !!p.second_payment_skipped,
-        secondPayable
+        secondPayable,
+        !!p.second_payment_completed
       );
 
       // excluded / skipped 는 paid·pending 어디에도 더하지 않는다 (기존과 동일)
@@ -738,7 +752,8 @@ export function calcYearlyPayoutsV2(
         lwdRaw,
         today,
         projectLost || !!p.first_payment_skipped,
-        firstPayable
+        firstPayable,
+        !!p.first_payment_completed
       );
       const secondStatus = phaseStatus(
         m.second_paid_at,
@@ -746,14 +761,20 @@ export function calcYearlyPayoutsV2(
         lwdRaw,
         today,
         projectLost || !!p.second_payment_skipped,
-        secondPayable
+        secondPayable,
+        !!p.second_payment_completed
       );
 
-      if (firstStatus === 'paid') bucket(yearOf(m.first_paid_at)).paid += firstAmt;
+      // 연도 기준 — 지급일(paid_at)이 비어있는 건이 많으므로 회차 지급일로 폴백.
+      //   paid 판정이 '지급완료 체크' 기준으로 바뀌면서 paid_at 만 쓰면
+      //   대부분이 '지급일 미정' 으로 몰린다.
+      if (firstStatus === 'paid')
+        bucket(yearOf(m.first_paid_at ?? p.first_payment_date)).paid += firstAmt;
       else if (firstStatus === 'pending' && firstAmt > 0)
         bucket(yearOf(p.first_payment_date)).pending += firstAmt;
 
-      if (secondStatus === 'paid') bucket(yearOf(m.second_paid_at)).paid += secondAmt;
+      if (secondStatus === 'paid')
+        bucket(yearOf(m.second_paid_at ?? p.second_payment_date)).paid += secondAmt;
       else if (secondStatus === 'pending' && secondAmt > 0)
         bucket(yearOf(p.second_payment_date)).pending += secondAmt;
     }
