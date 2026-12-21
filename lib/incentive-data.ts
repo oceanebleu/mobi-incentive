@@ -315,6 +315,20 @@ export interface MemberSummary {
   total_skipped: number; // 프로젝트 단위로 미지급 처리된 회차들의 합
   yearly_breakdown: Record<number, { paid: number; pending: number }>;
   projects: MemberProjectLine[];
+  /**
+   * 팀 계정 전용 — 회차별 풀과 실지급 배분 결과 (개인 멤버는 undefined).
+   *   팀 계정(Creative.Lab 등)은 프로젝트 단위로 지급 체크를 하지 않고
+   *   월별 인센티브 실지급액에 실지급을 수동 입력한다. 그 입력액을 1차 풀부터
+   *   차감해 '1차/2차 각각 얼마가 남았는지' 를 알 수 있게 한다.
+   */
+  team_phase?: {
+    pool_first: number;
+    pool_second: number;
+    paid_first: number;
+    paid_second: number;
+    remain_first: number;
+    remain_second: number;
+  };
 }
 
 export interface MemberSummariesOptions {
@@ -371,6 +385,18 @@ export function calcMemberSummariesV2(
           total_skipped: 0,
           yearly_breakdown: {},
           projects: [],
+          ...(m.is_team_account
+            ? {
+                team_phase: {
+                  pool_first: 0,
+                  pool_second: 0,
+                  paid_first: 0,
+                  paid_second: 0,
+                  remain_first: 0,
+                  remain_second: 0,
+                },
+              }
+            : {}),
         });
       }
       const s = map.get(key)!;
@@ -385,7 +411,9 @@ export function calcMemberSummariesV2(
         const totalPool = (isLost || p.first_payment_skipped ? 0 : f) +
                           (isLost || p.second_payment_skipped ? 0 : s2);
         if (isLost || p.first_payment_skipped) s.total_skipped += f;
+        else if (s.team_phase) s.team_phase.pool_first += f;
         if (isLost || p.second_payment_skipped) s.total_skipped += s2;
+        else if (s.team_phase) s.team_phase.pool_second += s2;
         if (totalPool > 0) s.total_pending += totalPool;
         // 연도 — 프로젝트 제출일 기준 단일 회차로 누적
         if (totalPool > 0 && year > 0) {
@@ -503,13 +531,37 @@ export function calcMemberSummariesV2(
   }
 
   // Creative.Lab(팀 계정) 실지급 보정 — paidTotal 만큼 pending → paid 로 이동
-  //   · 팀 계정이 여러 개일 가능성은 낮지만, 만약 있다면 첫 번째 팀 계정에 모두 적용
+  //   · 대상은 'Creative.Lab' 계정. 'Creative. Lab' 처럼 공백·대소문자가 다른
+  //     표기가 섞여 있어도 같은 팀으로 보고 함께 차감한다.
+  //     (예전에는 map 의 첫 팀 계정 하나에만 적용하고 break 해서, 표기가 갈리면
+  //      일부 행이 '지급된 금액 없음' 으로 남았다)
+  //   · 1차 풀부터 차감하고 남으면 2차 풀에서 차감 → 회차별 잔액을 알 수 있다
   //   · 초과 지급된 경우 pending 이 음수로 가지 않도록 보호
+  const isCreativeLabName = (n: string) =>
+    n.replace(/[\s.]/g, '').toLowerCase() === 'creativelab';
   const clPaid = Math.max(0, opts.creativeLabPaidTotal ?? 0);
   if (clPaid > 0) {
+    let budget = clPaid;
+    // 회차별 잔액 계산 — 1차 먼저, 그 다음 2차
     for (const s of map.values()) {
-      if (!s.is_team_account) continue;
-      const offset = Math.min(clPaid, s.total_pending);
+      if (!s.is_team_account || !s.team_phase || !isCreativeLabName(s.member_name)) continue;
+      const tp = s.team_phase;
+      const toFirst = Math.min(budget, tp.pool_first);
+      tp.paid_first = toFirst;
+      budget -= toFirst;
+      const toSecond = Math.min(budget, tp.pool_second);
+      tp.paid_second = toSecond;
+      budget -= toSecond;
+      tp.remain_first = tp.pool_first - tp.paid_first;
+      tp.remain_second = tp.pool_second - tp.paid_second;
+    }
+    // 합계(paid/pending) 와 연도별 버킷 이동
+    let remainBudget = clPaid;
+    for (const s of map.values()) {
+      if (!s.is_team_account || !isCreativeLabName(s.member_name)) continue;
+      if (remainBudget <= 0) break;
+      const offset = Math.min(remainBudget, s.total_pending);
+      remainBudget -= offset;
       s.total_pending -= offset;
       s.total_paid += offset;
       // 연도별 — 단순화: 가장 최근 연도에서 차감 (UI 의 연도별 카드 정합성)
@@ -526,7 +578,6 @@ export function calcMemberSummariesV2(
         bucket.paid += take;
         remain -= take;
       }
-      break;
     }
   }
 

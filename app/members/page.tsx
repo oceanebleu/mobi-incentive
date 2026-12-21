@@ -428,9 +428,40 @@ function MemberRow({
                 <span>
                   Creative.Lab 은 일정 금액이 쌓이면 일괄 지급되는 구조로,
                   실지급 완료액은 <b>월별 인센티브 실지급액</b> 페이지에서 관리됩니다.
-                  여기는 프로젝트별 기여 재원만 표시합니다.
+                  아래 표는 프로젝트별 기여 재원이며, 회차별 잔액은 위 요약을 참고하세요.
                 </span>
               </div>
+
+              {/* 회차별 풀 / 실지급 / 잔액 — 실지급액은 1차 풀부터 차감 */}
+              {summary.team_phase && (
+                <div className="mb-3 grid grid-cols-2 gap-3">
+                  {([
+                    { label: '1차', pool: summary.team_phase.pool_first, paid: summary.team_phase.paid_first, remain: summary.team_phase.remain_first },
+                    { label: '2차', pool: summary.team_phase.pool_second, paid: summary.team_phase.paid_second, remain: summary.team_phase.remain_second },
+                  ] as const).map(r => (
+                    <div key={r.label} className="rounded-lg border border-gray-200 px-3 py-2.5">
+                      <p className="text-[11px] font-medium text-gray-500">{r.label} 재원</p>
+                      <p className="mt-1 text-sm font-bold text-gray-900 tabular-nums">
+                        {formatKRWFull(r.pool)}
+                      </p>
+                      <div className="mt-1.5 space-y-0.5 text-[11px] tabular-nums">
+                        <p className="flex justify-between">
+                          <span className="text-gray-400">지급 완료</span>
+                          <span className="font-semibold text-emerald-700">
+                            {formatKRWFull(r.paid)}
+                          </span>
+                        </p>
+                        <p className="flex justify-between">
+                          <span className="text-gray-400">남은 금액</span>
+                          <span className="font-semibold text-blue-700">
+                            {formatKRWFull(r.remain)}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               <table className="w-full text-xs">
                 <thead>
                   <tr className="text-gray-400">
