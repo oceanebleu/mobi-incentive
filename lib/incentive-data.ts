@@ -543,7 +543,7 @@ export function calcMemberSummariesV2(
   //      일부 행이 '지급된 금액 없음' 으로 남았다)
   //   · 1차 풀부터 차감하고 남으면 2차 풀에서 차감 → 회차별 잔액을 알 수 있다
   //   · 초과 지급된 경우 pending 이 음수로 가지 않도록 보호
-  //   팀 계정별로 각자의 실지급 입력액을 쓴다 (Creative.Lab / AI Tech Lab ...)
+  //   팀 계정별로 각자의 실지급 입력액을 쓴다 (Creative.Lab / AI/AX Lab ...)
   const normTeam = (n: string) => n.replace(/[\s.]/g, '').toLowerCase();
   const budgetByTeam = new Map<string, number>();
   for (const [name, v] of Object.entries(opts.teamPaidTotals ?? {})) {

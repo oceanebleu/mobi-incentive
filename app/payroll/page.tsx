@@ -25,7 +25,7 @@ import clsx from 'clsx';
 import { formatKRWFull } from '@/lib/utils';
 
 // 팀 계정 후보 — 자유입력도 허용(datalist). project_members 의 팀 계정명과 맞춰야 한다.
-const TEAM_ACCOUNT_OPTIONS = ['Creative.Lab', 'AI Tech Lab'] as const;
+const TEAM_ACCOUNT_OPTIONS = ['Creative.Lab', 'AI/AX Lab'] as const;
 
 interface MemberLine {
   name: string;

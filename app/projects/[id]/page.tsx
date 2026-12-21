@@ -495,7 +495,7 @@ const ADMIN_TEAM_OPTIONS = [
   'Creative.Lab',
   '세일즈TFT',
   'CC',
-  'AI Tech Lab',
+  'AI/AX Lab',
   'R&D',
 ];
 

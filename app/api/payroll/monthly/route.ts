@@ -275,7 +275,7 @@ export async function GET() {
 
   // ─── Creative.Lab 수주인센티브 ───
   //   같은 (team_name, pay_date, pool) 묶음을 batch 로 인식 → 캠페인 카드 하나로 합산
-  //   team_name 은 'Creative.Lab' | 'AI Tech Lab' 등 팀 계정 이름 (미지정 시 Creative.Lab)
+  //   team_name 은 'Creative.Lab' | 'AI/AX Lab' 등 팀 계정 이름 (미지정 시 Creative.Lab)
   {
     type CLBatch = {
       team: string;
