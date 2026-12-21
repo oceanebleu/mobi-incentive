@@ -398,6 +398,9 @@ for each row execute function public.set_updated_at();
 -- ─────────────────────────────────────────────────────────────
 create table if not exists public.creative_lab_payouts (
   id            bigserial primary key,
+  -- 팀 계정 이름 — 'Creative.Lab' | 'AI Tech Lab' 등.
+  --   project_members.member_name(is_team_account=true) 과 같은 값을 쓴다.
+  team_name     text not null default 'Creative.Lab',
   pay_date      date not null,
   pool          bigint not null,
   member_name   text not null,
@@ -408,6 +411,11 @@ create table if not exists public.creative_lab_payouts (
 );
 
 create index if not exists clp_pay_date_idx on public.creative_lab_payouts (pay_date);
+create index if not exists clp_team_idx on public.creative_lab_payouts (team_name);
+
+-- 기존 환경에 컬럼 추가 (idempotent)
+alter table public.creative_lab_payouts
+  add column if not exists team_name text not null default 'Creative.Lab';
 
 drop trigger if exists creative_lab_payouts_set_updated_at on public.creative_lab_payouts;
 create trigger creative_lab_payouts_set_updated_at

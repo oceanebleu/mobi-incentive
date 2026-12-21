@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────────────────────
 // GET  /api/payroll/creative-lab — 전체 조회 (월별 화면에서 함께 노출)
 // POST /api/payroll/creative-lab — 신규 batch 저장
-//   body: { pay_date, pool, members: [{ member_name, contribution }] }
+//   body: { team_name?, pay_date, pool, members: [{ member_name, amount }] }
+//     team_name 미지정 시 'Creative.Lab' (기존 호출 호환)
 //   amount = pool × contribution / 100 으로 서버에서 자동 계산
 // ─────────────────────────────────────────────────────────────
 
@@ -55,6 +56,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'invalid body' }, { status: 400, headers: NO_CACHE });
   }
 
+  const teamName: string = (body?.team_name ?? 'Creative.Lab').toString().trim() || 'Creative.Lab';
   const payDate: string = (body?.pay_date ?? '').toString().trim();
   const members: any[] = Array.isArray(body?.members) ? body.members : [];
 
@@ -82,6 +84,7 @@ export async function POST(req: Request) {
   // DB 호환: pool = 합계, contribution = amount/pool*100 (자동) 으로 채워 저장
   const pool = cleaned.reduce((s, m) => s + m.amount, 0);
   const rows = cleaned.map(m => ({
+    team_name: teamName,
     pay_date: payDate,
     pool,
     member_name: m.name,

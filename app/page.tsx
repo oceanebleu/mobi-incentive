@@ -44,7 +44,7 @@ export default function DashboardPage() {
   // Creative.Lab 실지급 내역 — 월별 인센티브 실지급액 페이지에 입력된 금액.
   //   합계는 대시보드 KPI 에, pay_date 는 연도별 집계에 쓰이므로 행 단위로 보관.
   const [creativeLabRows, setCreativeLabRows] = useState<
-    Array<{ pay_date: string | null; amount: number }>
+    Array<{ pay_date: string | null; amount: number; team_name?: string }>
   >([]);
   useEffect(() => {
     fetch(`/api/payroll/creative-lab?_=${Date.now()}`, {
@@ -58,6 +58,7 @@ export default function DashboardPage() {
           j.items.map((r: any) => ({
             pay_date: r.pay_date ?? null,
             amount: Number(r.amount ?? 0),
+            team_name: String(r.team_name ?? 'Creative.Lab').trim() || 'Creative.Lab',
           }))
         );
       })
@@ -67,6 +68,15 @@ export default function DashboardPage() {
     () => creativeLabRows.reduce((s, r) => s + r.amount, 0),
     [creativeLabRows]
   );
+  // 팀 계정별 실지급 — 개인별 지급 관리와 같은 기준으로 집계
+  const teamPaidTotals = useMemo(() => {
+    const byTeam: Record<string, number> = {};
+    for (const r of creativeLabRows) {
+      const t = (r.team_name ?? 'Creative.Lab').trim() || 'Creative.Lab';
+      byTeam[t] = (byTeam[t] ?? 0) + r.amount;
+    }
+    return byTeam;
+  }, [creativeLabRows]);
 
   // 개인별 지급 관리 페이지와 동일 정책으로 합산 (퇴사자 제외 + 마지막 근무일 이후 excluded)
   // + Creative.Lab 실지급 분리 정책 적용
@@ -99,9 +109,9 @@ export default function DashboardPage() {
         teamByName,
         employeeIdByName,
         statusByName,
-        creativeLabPaidTotal,
+        teamPaidTotals,
       }),
-    [projects, lastWorkDateByName, teamByName, employeeIdByName, statusByName, creativeLabPaidTotal]
+    [projects, lastWorkDateByName, teamByName, employeeIdByName, statusByName, teamPaidTotals]
   );
 
   // 개인/팀별 지급 현황 — 정렬 기준 & 명단 필터

@@ -24,6 +24,9 @@ import {
 import clsx from 'clsx';
 import { formatKRWFull } from '@/lib/utils';
 
+// 팀 계정 후보 — 자유입력도 허용(datalist). project_members 의 팀 계정명과 맞춰야 한다.
+const TEAM_ACCOUNT_OPTIONS = ['Creative.Lab', 'AI Tech Lab'] as const;
+
 interface MemberLine {
   name: string;
   contribution: number;
@@ -213,7 +216,7 @@ export default function PayrollPage() {
           className="flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-100 rounded-lg transition-colors"
         >
           <Plus size={14} />
-          Creative.Lab 지급액 입력
+          팀 계정 지급액 입력
         </button>
       </div>
 
@@ -416,6 +419,9 @@ function CreativeLabModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  // 팀 계정 — project_members.member_name(is_team_account=true) 과 같은 값을 써야
+  // 개인별 지급 관리의 해당 팀 행에 실지급으로 반영된다.
+  const [teamName, setTeamName] = useState('Creative.Lab');
   const [payDate, setPayDate] = useState('');
   const [rows, setRows] = useState<{ uid: string; name: string; amount: string }[]>([
     { uid: 'r1', name: '', amount: '' },
@@ -466,6 +472,7 @@ function CreativeLabModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          team_name: teamName,
           pay_date: payDate,
           members: cleaned.map(c => ({ member_name: c.name, amount: c.amount })),
         }),
@@ -485,14 +492,37 @@ function CreativeLabModal({
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-gray-900">Creative.Lab 지급액 입력</h2>
+            <h2 className="text-base font-semibold text-gray-900">팀 계정 지급액 입력</h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              캠페인명은 'Creative.Lab 수주인센티브' 로 고정 — 지급일을 한 번 입력하고 멤버별 금액을 직접 기재합니다.
+              캠페인명은 '{teamName} 수주인센티브' 로 생성됩니다 — 팀과 지급일을 고르고 멤버별 금액을 기재하세요.
             </p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700">
             <X size={18} />
           </button>
+        </div>
+
+        {/* 공통 입력 — 팀 계정 */}
+        <div className="px-6 py-3 border-b border-gray-100">
+          <label className="text-[11px] font-semibold text-gray-500 mb-1 block">
+            팀 계정
+          </label>
+          <input
+            type="text"
+            value={teamName}
+            onChange={e => setTeamName(e.target.value)}
+            list="team-account-options"
+            placeholder="예: Creative.Lab"
+            className="w-full max-w-xs px-3 py-2 text-sm border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+          />
+          <datalist id="team-account-options">
+            {TEAM_ACCOUNT_OPTIONS.map(t => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
+          <p className="mt-1 text-[11px] text-gray-400">
+            프로젝트 참여 멤버에 등록된 팀 계정 이름과 정확히 같아야 개인별 지급 관리에 반영됩니다.
+          </p>
         </div>
 
         {/* 공통 입력 — 지급일 */}

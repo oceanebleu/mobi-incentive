@@ -336,6 +336,12 @@ export interface MemberSummariesOptions {
   lastWorkDateByName?: Record<string, string>;
   /** 이름 → 팀 (users.affiliation2) — 멤버 행 표시용 */
   teamByName?: Record<string, string>;
+  /**
+   * 팀 계정별 실지급 합계 — { '팀계정명': 금액 }.
+   *   월별 인센티브 실지급액에 수동 입력된 값. 공백·점·대소문자는 무시하고 매칭한다.
+   *   미지정 시 creativeLabPaidTotal 이 'Creative.Lab' 금액으로 간주된다.
+   */
+  teamPaidTotals?: Record<string, number>;
   /** 이름 → employee_id — 사용자 매칭이 안 된 case 판별용 */
   employeeIdByName?: Record<string, string>;
   /** 이름 → 재직상태 ('재직'/'퇴사'/'휴직'/'퇴사예정' …) */
@@ -537,14 +543,24 @@ export function calcMemberSummariesV2(
   //      일부 행이 '지급된 금액 없음' 으로 남았다)
   //   · 1차 풀부터 차감하고 남으면 2차 풀에서 차감 → 회차별 잔액을 알 수 있다
   //   · 초과 지급된 경우 pending 이 음수로 가지 않도록 보호
-  const isCreativeLabName = (n: string) =>
-    n.replace(/[\s.]/g, '').toLowerCase() === 'creativelab';
-  const clPaid = Math.max(0, opts.creativeLabPaidTotal ?? 0);
-  if (clPaid > 0) {
-    let budget = clPaid;
+  //   팀 계정별로 각자의 실지급 입력액을 쓴다 (Creative.Lab / AI Tech Lab ...)
+  const normTeam = (n: string) => n.replace(/[\s.]/g, '').toLowerCase();
+  const budgetByTeam = new Map<string, number>();
+  for (const [name, v] of Object.entries(opts.teamPaidTotals ?? {})) {
+    const k = normTeam(name);
+    budgetByTeam.set(k, (budgetByTeam.get(k) ?? 0) + Math.max(0, v ?? 0));
+  }
+  // 하위 호환 — teamPaidTotals 가 없으면 creativeLabPaidTotal 을 Creative.Lab 으로 본다
+  if (budgetByTeam.size === 0 && (opts.creativeLabPaidTotal ?? 0) > 0) {
+    budgetByTeam.set('creativelab', Math.max(0, opts.creativeLabPaidTotal ?? 0));
+  }
+  if (budgetByTeam.size > 0) {
     // 회차별 잔액 계산 — 1차 먼저, 그 다음 2차
+    const phaseLeft = new Map(budgetByTeam);
     for (const s of map.values()) {
-      if (!s.is_team_account || !s.team_phase || !isCreativeLabName(s.member_name)) continue;
+      if (!s.is_team_account || !s.team_phase) continue;
+      const k = normTeam(s.member_name);
+      let budget = phaseLeft.get(k) ?? 0;
       const tp = s.team_phase;
       const toFirst = Math.min(budget, tp.pool_first);
       tp.paid_first = toFirst;
@@ -554,14 +570,18 @@ export function calcMemberSummariesV2(
       budget -= toSecond;
       tp.remain_first = tp.pool_first - tp.paid_first;
       tp.remain_second = tp.pool_second - tp.paid_second;
+      phaseLeft.set(k, budget);
     }
     // 합계(paid/pending) 와 연도별 버킷 이동
-    let remainBudget = clPaid;
+    const sumLeft = new Map(budgetByTeam);
     for (const s of map.values()) {
-      if (!s.is_team_account || !isCreativeLabName(s.member_name)) continue;
-      if (remainBudget <= 0) break;
+      if (!s.is_team_account) continue;
+      const k = normTeam(s.member_name);
+      let remainBudget = sumLeft.get(k) ?? 0;
+      if (remainBudget <= 0) continue;
       const offset = Math.min(remainBudget, s.total_pending);
       remainBudget -= offset;
+      sumLeft.set(k, remainBudget);
       s.total_pending -= offset;
       s.total_paid += offset;
       // 연도별 — 단순화: 가장 최근 연도에서 차감 (UI 의 연도별 카드 정합성)

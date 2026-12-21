@@ -274,9 +274,11 @@ export async function GET() {
   }
 
   // ─── Creative.Lab 수주인센티브 ───
-  //   같은 (pay_date, pool) 묶음을 batch 로 인식 → 캠페인 카드 하나로 합산
+  //   같은 (team_name, pay_date, pool) 묶음을 batch 로 인식 → 캠페인 카드 하나로 합산
+  //   team_name 은 'Creative.Lab' | 'AI Tech Lab' 등 팀 계정 이름 (미지정 시 Creative.Lab)
   {
     type CLBatch = {
+      team: string;
       pay_date: string;
       pool: number;
       ids: number[];
@@ -288,9 +290,10 @@ export async function GET() {
       const pd = normalizeYmd((r as any).pay_date);
       if (!pd) continue;
       const pool = Number((r as any).pool ?? 0);
-      const k = `${pd}|${pool}`;
+      const team = String((r as any).team_name ?? 'Creative.Lab').trim() || 'Creative.Lab';
+      const k = `${team}|${pd}|${pool}`;
       if (!batchMap.has(k)) {
-        batchMap.set(k, { pay_date: pd, pool, ids: [], members: [], subtotal: 0 });
+        batchMap.set(k, { team, pay_date: pd, pool, ids: [], members: [], subtotal: 0 });
       }
       const b = batchMap.get(k)!;
       b.ids.push((r as any).id);
@@ -312,13 +315,13 @@ export async function GET() {
       const bucket = ensureBucket(target.year, target.month);
 
       bucket.campaigns.push({
-        project_id: `CLAB-${b.pay_date}`,
-        campaign_name: 'Creative.Lab 수주인센티브',
+        project_id: `CLAB-${b.team}-${b.pay_date}`,
+        campaign_name: `${b.team} 수주인센티브`,
         phase: 1,
         phase_ratio: 100,
         // 지급예정일 ≤ 오늘 → 지급 완료, 그 외 → 지급 예정
         phase_completed: b.pay_date <= todayKst,
-        category: 'Creative.Lab',
+        category: b.team,
         r_value: null,
         commission: null,
         fund_rate: null,

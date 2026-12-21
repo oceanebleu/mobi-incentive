@@ -23,8 +23,9 @@ export default function MembersPage() {
   const [statusTab, setStatusTab] = useState<'ACTIVE' | 'RETIRED'>('ACTIVE');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // Creative.Lab 실지급 합계 — 월별 인센티브 실지급액 페이지에 입력된 금액
-  const [creativeLabPaidTotal, setCreativeLabPaidTotal] = useState(0);
+  // 팀 계정 실지급 — 월별 인센티브 실지급액 페이지에 입력된 금액을 팀별로 집계
+  //   team_name 컬럼이 없는 환경에서는 전부 'Creative.Lab' 으로 간주 (하위 호환)
+  const [teamPaidTotals, setTeamPaidTotals] = useState<Record<string, number>>({});
   useEffect(() => {
     fetch(`/api/payroll/creative-lab?_=${Date.now()}`, {
       cache: 'no-store',
@@ -33,8 +34,12 @@ export default function MembersPage() {
       .then(r => (r.ok ? r.json() : null))
       .then(j => {
         if (!j || !Array.isArray(j.items)) return;
-        const sum = j.items.reduce((s: number, r: any) => s + Number(r.amount ?? 0), 0);
-        setCreativeLabPaidTotal(sum);
+        const byTeam: Record<string, number> = {};
+        for (const r of j.items) {
+          const t = String(r?.team_name ?? 'Creative.Lab').trim() || 'Creative.Lab';
+          byTeam[t] = (byTeam[t] ?? 0) + Number(r?.amount ?? 0);
+        }
+        setTeamPaidTotals(byTeam);
       })
       .catch(() => {});
   }, []);
@@ -46,9 +51,9 @@ export default function MembersPage() {
         teamByName,
         employeeIdByName,
         statusByName,
-        creativeLabPaidTotal,
+        teamPaidTotals,
       }),
-    [projects, lastWorkDateByName, teamByName, employeeIdByName, statusByName, creativeLabPaidTotal]
+    [projects, lastWorkDateByName, teamByName, employeeIdByName, statusByName, teamPaidTotals]
   );
 
   // 연도 목록 — 지급일(또는 예정일) 기준으로 수집
